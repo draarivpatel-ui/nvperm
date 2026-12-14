@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0, December 13, 2026
+
+- Add Holm-Bonferroni step-down familywise error rate adjustment (`holm_fwer`) alongside `bh_fdr`, preserving input shape and ties.
+- Normalize exposure and outcomes by maximum absolute magnitude in `FreedmanLane` before centering and taking norms, matching the overflow-safe scaling used in `nvperm.bootstrap`.
+- Extend `nvperm run` CLI with `--alpha-grid` and `--inner-folds` for nested ridge tuning, `--bootstrap`, `--bootstrap-method` (`pairs` or `wild`), and `--ci-level` for pointwise intervals in JSON and CSV outputs, plus optional `--plot-effects` and `--plot-cv` figure exports.
+
 ## 0.2.0, November 23, 2026
 
 - Add pointwise adjusted-effect intervals using a participant pairs bootstrap within strata and a fixed-design Rademacher wild bootstrap.

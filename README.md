@@ -103,14 +103,17 @@ Run `python examples/neurovascular_workflow_tutorial.py` for a synthetic worked 
 ```sh
 nvperm validate --input cohort.npz --output validation.json
 nvperm run --input cohort.npz --output inference.json --csv edges.csv \
-  --permutations 4999 --cv-permutations 199 --folds 5 --seed 42
+  --permutations 4999 --cv-permutations 199 --folds 5 --seed 42 \
+  --alpha-grid 0.5,2.0,10.0 --inner-folds 3 \
+  --bootstrap 999 --bootstrap-method pairs --ci-level 0.95 \
+  --plot-effects effects.png --plot-cv cv_predictions.png
 nvperm benchmark --output benchmark.json --csv null_replicates.csv \
   --figure calibration.png --replicates 80 --permutations 199
 ```
 
 The NPZ requires `features`, `target`, and `confounds` numeric arrays. For no confounds, supply an empty array of shape `(subjects, 0)`. Optional arrays are `fold_ids`, `blocks` and `groups`. Each must be a one-dimensional vector with one finite, non-missing label per subject. Nonempty string labels are supported. Supplied folds must contain at least two nonempty folds and keep each independent group intact. Each training fold needs at least four subjects. `validate --folds` and `--seed` mirror the corresponding run options when folds are generated. Pickled objects, NPY arrays and corrupt or empty archives are rejected. Validation checks dimensions, finite values and label compatibility; scientific QC, category encoding, missing-data handling and consent remain study responsibilities. Site indicators should use declared reference categories. This package does not infer site categories from participant identifiers.
 
-JSON outputs include the schema version, seed, adjusted inference, predictions, fold labels and null scores. CSV exports contain one row per target with coefficient, statistic, raw p, max-T p and BH q. Errors exit with code 2. Omitting `--output` writes JSON to standard output.
+JSON outputs include the schema version, seed, adjusted inference, predictions, fold labels, null scores, and optional bootstrap intervals when `--bootstrap` is at least 2. CSV exports contain one row per target with coefficient, optional `ci_low` and `ci_high`, statistic, raw p, max-T p and BH q. Use `holm_fwer` in Python when step-down familywise error rate control is preferred over BH FDR. Errors exit with code 2. Omitting `--output` writes JSON to standard output.
 
 ## Benchmarks
 

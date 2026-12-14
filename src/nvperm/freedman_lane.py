@@ -34,6 +34,22 @@ def bh_fdr(pvalues):
     return result.reshape(p.shape)
 
 
+def holm_fwer(pvalues):
+    """Holm-Bonferroni step-down adjusted p values, preserving input shape and ties."""
+    p = np.asarray(pvalues, dtype=float)
+    if p.ndim == 0 or p.size == 0 or not np.all(np.isfinite(p)):
+        raise ValueError("pvalues must be a nonempty array of finite probabilities")
+    if np.any((p < 0) | (p > 1)):
+        raise ValueError("pvalues must lie in [0, 1]")
+    flat = p.ravel()
+    order = np.argsort(flat, kind="stable")
+    multipliers = np.arange(len(flat), 0, -1, dtype=float)
+    adjusted = np.maximum.accumulate(flat[order] * multipliers)
+    result = np.empty_like(flat)
+    result[order] = np.clip(adjusted, 0, 1)
+    return result.reshape(p.shape)
+
+
 @dataclass(frozen=True)
 class PermutationResult:
     statistic: np.ndarray
@@ -109,18 +125,29 @@ class FreedmanLane:
         df = n - rank - 1
         if df < 2:
             raise ValueError("at least two residual degrees of freedom are required")
-        # Standardize only for numerical conditioning, then return raw-unit effects.
-        centered_exposure = exposure - exposure.mean()
-        exposure_scale = float(np.linalg.norm(centered_exposure) / np.sqrt(n))
-        if exposure_scale == 0:
+        # Normalize by max magnitude first so extreme units never overflow norms.
+        x_max = float(np.max(np.abs(exposure)))
+        if x_max == 0.0:
             raise ValueError("exposure is constant or collinear with nuisance covariates")
-        xr = residualize(centered_exposure / exposure_scale, q)
+        unit_exposure = exposure / x_max
+        centered_exposure = unit_exposure - unit_exposure.mean()
+        x_norm = float(np.linalg.norm(centered_exposure) / np.sqrt(n))
+        if x_norm == 0.0:
+            raise ValueError("exposure is constant or collinear with nuisance covariates")
+        xr = residualize(centered_exposure / x_norm, q)
         xss = float(xr @ xr)
         if xss <= np.finfo(float).eps * n:
             raise ValueError("exposure is constant or collinear with nuisance covariates")
-        outcome_scale = outcomes.std(axis=0)
-        outcome_scale = np.where(outcome_scale > 0, outcome_scale, 1.0)
-        yr = residualize((outcomes - outcomes.mean(axis=0)) / outcome_scale, q)
+        y_max = np.max(np.abs(outcomes), axis=0)
+        safe_y_max = np.where(y_max > 0.0, y_max, 1.0)
+        unit_outcomes = outcomes / safe_y_max
+        centered_outcomes = unit_outcomes - unit_outcomes.mean(axis=0)
+        y_norm = np.sqrt(np.mean(centered_outcomes * centered_outcomes, axis=0))
+        safe_y_max = np.where(y_norm > 0.0, safe_y_max, 1.0)
+        safe_y_norm = np.where(y_norm > 0.0, y_norm, 1.0)
+        yr = residualize(centered_outcomes / safe_y_norm, q)
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            scale_ratio = (safe_y_max / x_max) * (safe_y_norm / x_norm)
         leverage = np.sum(q * q, axis=1) + xr * xr / xss
         if self.statistic == "hc3" and np.any(leverage >= 1 - 1e-10):
             raise ValueError("HC3 requires full-model leverage below one")
@@ -184,9 +211,13 @@ class FreedmanLane:
         correction = 0 if self.mode == "exact" else 1
         p = (exceed + correction) / (count + correction)
         p_max = (exceed_max + correction) / (count + correction)
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            raw_effect = beta[0] * scale_ratio
+            raw_se = se[0] * scale_ratio
+        if not (np.all(np.isfinite(raw_effect)) and np.all(np.isfinite(raw_se))):
+            raise ValueError("observed exposure effect or standard error is not finite")
         self.result_ = PermutationResult(
-            observed[0], beta[0] * outcome_scale / exposure_scale,
-            se[0] * outcome_scale / exposure_scale, p, p_max, bh_fdr(p), null, df, rank,
+            observed[0], raw_effect, raw_se, p, p_max, bh_fdr(p), null, df, rank,
             count, self.mode == "exact", self.statistic, self.alternative,
             tuple(len(g) for g in groups),
         )
